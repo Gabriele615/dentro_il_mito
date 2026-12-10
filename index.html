@@ -53,6 +53,16 @@ button,select,textarea,input{font:inherit;color:inherit}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 h1,h2,h3{font-family:var(--title);line-height:1.2;margin:0}
 
+/* introduzione */
+.intro-box{padding:1.6rem 1.8rem;max-width:52rem}
+.ilead{font-size:1.25rem;margin:0 0 1rem}
+.isteps{list-style:none;margin:0 0 1.6rem;padding:0;display:flex;flex-direction:column;gap:.6rem}
+.isteps li{display:flex;align-items:center;gap:.8rem;font-size:1.1rem}
+.isteps b{flex:none;width:2rem;height:2rem;border-radius:50%;background:var(--gold);border:2px solid var(--ink);display:grid;place-items:center;font:700 1rem var(--title)}
+.ibar{height:1.1rem;border:2px solid var(--ink);border-radius:999px;background:#fff8e6;overflow:hidden}
+.ifill{display:block;height:100%;width:0;background:var(--gold);border-right:2px solid var(--ink);transition:width .25s}
+.irow{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:.9rem;min-height:2.8rem}
+.ilab{font-style:italic}
 /* portale */
 .portal-head{color:var(--ivory);margin:.5rem 0 1.6rem;max-width:52rem}
 .portal-head h1{font-size:clamp(1.8rem,4.4vw,3rem);letter-spacing:.02em;text-shadow:3px 3px 0 rgba(23,17,13,.55)}
@@ -925,7 +935,7 @@ return Object.assign({"id":"cidippe","title":"Aconzio e Cidippe","theme":"cidipp
 const ORDER=['narciso','icaro','cidippe'];
 
 /* ======================== STATO ======================== */
-const state={view:'portal',myth:null,group:'',cardIdx:0,tr:{},an:{},final:'',finalEdited:false,analysisOn:true};
+const state={view:'intro',myth:null,group:'',cardIdx:0,tr:{},an:{},final:'',finalEdited:false,analysisOn:true};
 let M=null;
 const $=(s,r=document)=>r.querySelector(s);
 const REDUCED=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -966,12 +976,15 @@ const STANDIN={'11-portale-icaro':'25-ali','12-portale-cidippe':'05-mela'};
 const IMGS={};
 function candidates(base){ const s=[]; if(REMOTE[base]) s.push(REMOTE[base]); EXT.forEach(e=>s.push(IMG_DIR+base+'.'+e)); if(STANDIN[base]&&REMOTE[STANDIN[base]]) s.push(REMOTE[STANDIN[base]]); return s; }
 // Carica una sola volta ogni immagine e ne ricorda indirizzo e proporzioni.
+const LOADING={};
 function loadImg(base){
   if(IMGS[base]) return IMGS[base];
   const srcs=candidates(base);
-  return IMGS[base]=new Promise(res=>{ let i=0; const next=()=>{ if(i>=srcs.length) return res(null);
-    const im=new Image(); im.referrerPolicy='no-referrer';
-    im.onload=()=>res({src:srcs[i],w:im.naturalWidth,h:im.naturalHeight}); im.onerror=()=>{ i++; next(); }; im.src=srcs[i]; }; next(); });
+  return IMGS[base]=new Promise(res=>{ let i=0, cur=null;
+    LOADING[base]=()=>{ if(cur){ cur.onload=cur.onerror=null; cur.src=''; } delete IMGS[base]; delete LOADING[base]; res(null); };
+    const next=()=>{ if(i>=srcs.length){ delete LOADING[base]; return res(null); }
+      const im=cur=new Image(); im.referrerPolicy='no-referrer';
+      im.onload=()=>{ delete LOADING[base]; res({src:srcs[i],w:im.naturalWidth,h:im.naturalHeight}); }; im.onerror=()=>{ i++; next(); }; im.src=srcs[i]; }; next(); });
 }
 // La cornice nasce vuota con un riquadro animato e prende la forma della foto quando arriva: nessun ritaglio.
 function imgBox(base,alt,opts){
@@ -985,15 +998,33 @@ function imgBox(base,alt,opts){
   });
   return fig;
 }
-// Scarica in anticipo, in ordine, le immagini che servono; al massimo tre alla volta.
-const PQ=[]; let PA=0; const PSEEN=new Set();
+// Scarica le immagini in coda, in ordine; quante insieme lo decide LIMIT.
+const PQ=[]; let PA=0, LIMIT=3; const PSEEN=new Set();
 function preload(bases,front){
   const add=bases.filter(b=>b&&!PSEEN.has(b)); add.forEach(b=>PSEEN.add(b));
   if(front) PQ.unshift(...add); else PQ.push(...add);
   pump();
 }
-function pump(){ while(PA<3&&PQ.length){ const b=PQ.shift(); PA++; loadImg(b).then(()=>{ PA--; pump(); }); } }
+function pump(){ while(PA<LIMIT&&PQ.length){ const b=PQ.shift(); PA++; loadImg(b).then(()=>{ PA--; pump(); }); } }
 function mythImages(m){ const l=[]; m.CARDS.forEach(c=>l.push(c.img)); Object.values(m.POPS).forEach(p=>l.push(p.img)); return l; }
+const PORTALS=()=>ORDER.map(id=>MYTHS[id].portalImg);
+// Dalla schermata introduttiva: prima le tre porte, poi tutte le altre foto, una prima card per mito alla volta.
+function startBackground(){
+  const cards=ORDER.map(id=>MYTHS[id].CARDS.map(c=>c.img)), pops=ORDER.map(id=>Object.values(MYTHS[id].POPS).map(p=>p.img));
+  const rest=[]; [cards,pops].forEach(L=>{ const n=Math.max(...L.map(a=>a.length)); for(let i=0;i<n;i++) L.forEach(a=>{ if(a[i]) rest.push(a[i]); }); });
+  const portals=PORTALS(); LIMIT=3; preload(portals); LIMIT=2;
+  preload(rest);
+}
+// Quando si sceglie un mito: restano solo le foto di quel mito (la prima per prima, poi le altre in ordine).
+function focusMyth(m){
+  const mine=mythImages(m).filter(Boolean), keep=new Set([...mine,...PORTALS()]);
+  for(let i=PQ.length-1;i>=0;i--) if(!keep.has(PQ[i])){ PSEEN.delete(PQ[i]); PQ.splice(i,1); }
+  Object.keys(LOADING).forEach(b=>{ if(!keep.has(b)) LOADING[b](); });
+  mine.forEach(b=>{ const k=PQ.indexOf(b); if(k>=0) PQ.splice(k,1); PSEEN.add(b); });
+  PQ.unshift(...mine);
+  LIMIT=1; pump();
+  loadImg(mine[0]).then(()=>{ LIMIT=2; pump(); });
+}
 
 /* ======================== POPOVER ======================== */
 const pop=$('#pop'); let popAnchor=null, popClose=null;
@@ -1070,20 +1101,41 @@ $('#bRip').addEventListener('click',()=>openRip());
 
 function updateHeader(){
   const v=state.view, inWork=(v==='translate'||v==='recompose');
-  $('#hgrp').textContent=state.group&&M&&v!=='portal'?('Gruppo: '+state.group+' · '+M.title):'';
+  $('#hgrp').textContent=state.group&&M&&v!=='portal'&&v!=='intro'?('Gruppo: '+state.group+' · '+M.title):'';
   $('#bDict').hidden=!inWork; $('#bRip').hidden=!inWork;
 }
 
 /* ======================== NAVIGAZIONE ======================== */
 function go(v){ state.view=v; render(); window.scrollTo(0,0); }
 function render(){
-  clearTimeout(twTimer); closePop(); afterRender=null;
-  document.body.className=(M&&state.view!=='portal')?('t-'+M.theme):'';
+  clearTimeout(twTimer); clearInterval(introTimer); closePop(); afterRender=null;
+  document.body.className=(M&&state.view!=='portal'&&state.view!=='intro')?('t-'+M.theme):'';
   const app=$('#app'); app.innerHTML='';
-  const view={portal:viewPortal,cards:viewCards,translate:viewTranslate,recompose:viewRecompose,done:viewDone}[state.view]();
+  const view={intro:viewIntro,portal:viewPortal,cards:viewCards,translate:viewTranslate,recompose:viewRecompose,done:viewDone}[state.view]();
   app.append(h('div',{class:'wrap'},view));
   updateHeader();
   if(afterRender) afterRender();
+}
+
+/* ---------- introduzione (si prepara mentre si legge) ---------- */
+let introTimer=null;
+function viewIntro(){
+  const portals=PORTALS(), t0=Date.now(); let ready=0, done=false;
+  const fill=h('span',{class:'ifill'}), lab=h('span',{class:'ilab',role:'status'},'Sto preparando il viaggio…');
+  const btn=h('button',{class:'btn',type:'button',disabled:true,onclick:()=>go('portal')},'Entra');
+  portals.forEach(b=>loadImg(b).then(()=>{ ready++; }));
+  const tick=()=>{ const t=Date.now()-t0, f=Math.min(Math.min(1,t/2500), t>=9000?1:ready/portals.length);
+    fill.style.width=(f*100)+'%';
+    if(f>=1&&!done){ done=true; lab.textContent='Pronti!'; btn.disabled=false; btn.focus(); clearInterval(introTimer); } };
+  clearInterval(introTimer); introTimer=setInterval(tick,120); tick();
+  const step=(n,t)=>h('li',{},h('b',{},n),h('span',{},t));
+  return h('div',{},
+    h('div',{class:'portal-head'},h('h1',{},'Dentro il mito')),
+    h('div',{class:'box intro-box'},
+      h('p',{class:'ilead'},'Tre miti antichi vi aspettano. Ogni gruppo ne sceglie uno.'),
+      h('ol',{class:'isteps'},step('1','Leggete la storia.'),step('2','Traducete dal latino, pezzo per pezzo.'),step('3','Raccontate la trama alla classe.')),
+      h('div',{class:'ibar','aria-hidden':'true'},fill),
+      h('div',{class:'irow'},lab,btn)));
 }
 
 /* ---------- portale ---------- */
@@ -1093,7 +1145,7 @@ function viewPortal(){
     if(!g){ input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake'); input.focus(); return; }
     state.group=g; state.myth=id; M=MYTHS[id];
     try{ localStorage.setItem(LAST_KEY,g); }catch(e){}
-    load(); state.cardIdx=0; preload(mythImages(M),true); go('cards'); };
+    load(); state.cardIdx=0; focusMyth(M); go('cards'); };
   const doors=ORDER.map(id=>{ const m=MYTHS[id];
     return h('button',{class:'box door',type:'button',onclick:()=>enter(id)},
       imgBox(m.portalImg,m.title,{sq:true}),
@@ -1335,8 +1387,7 @@ function viewDone(){
 
 /* ======================== AVVIO ======================== */
 try{ const last=localStorage.getItem(LAST_KEY); if(last) state.group=last; }catch(e){}
-preload(['10-portale-narciso','11-portale-icaro','12-portale-cidippe']);
-ORDER.forEach(id=>preload(MYTHS[id].CARDS.slice(0,2).map(c=>c.img)));
+startBackground();
 render();
 })();
 </script>
